@@ -114,6 +114,64 @@ export class CartService {
     return this.getMine(userId);
   }
 
+  /**
+   * Add every item of an admin-curated bundle to the cart in one shot. Items
+   * that are inactive or out of stock are skipped; the rest are upserted (qty
+   * incremented if already present). Checkout re-validates stock authoritatively.
+   */
+  async addBundle(bundleId: string, userId: string) {
+    const bundle = await this.prisma.bundle.findUnique({
+      where: { id: bundleId },
+      include: {
+        store: { select: { status: true } },
+        items: {
+          include: {
+            offer: { select: { id: true, isActive: true, stock: true, price: true } },
+          },
+        },
+      },
+    });
+    if (!bundle || !bundle.isActive) {
+      throw new NotFoundException("To'plam topilmadi");
+    }
+    if (bundle.store.status !== 'ACTIVE') {
+      throw new BadRequestException("Do'kon hali faollashtirilmagan");
+    }
+
+    const addable = bundle.items.filter(
+      (it) => it.offer.isActive && it.offer.stock >= it.qty,
+    );
+    if (addable.length === 0) {
+      throw new BadRequestException("To'plam mahsulotlari hozir mavjud emas");
+    }
+
+    const cart = await this.prisma.cart.upsert({
+      where: { userId },
+      create: { userId },
+      update: {},
+    });
+
+    await this.prisma.$transaction(
+      addable.map((it) =>
+        this.prisma.cartItem.upsert({
+          where: { cartId_offerId: { cartId: cart.id, offerId: it.offerId } },
+          create: {
+            cartId: cart.id,
+            offerId: it.offerId,
+            qty: it.qty,
+            priceSnapshot: it.offer.price,
+          },
+          update: {
+            qty: { increment: it.qty },
+            priceSnapshot: it.offer.price,
+          },
+        }),
+      ),
+    );
+
+    return this.getMine(userId);
+  }
+
   async updateItem(itemId: string, dto: UpdateCartItemDto, userId: string) {
     const item = await this.findOwnedItem(itemId, userId);
 

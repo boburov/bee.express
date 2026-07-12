@@ -10,6 +10,10 @@ export const cartApi = {
     const { data } = await api.post<Cart>("/cart/items", { offerId, qty });
     return data;
   },
+  addBundle: async (bundleId: string): Promise<Cart> => {
+    const { data } = await api.post<Cart>("/cart/bundle", { bundleId });
+    return data;
+  },
   updateQty: async (itemId: string, qty: number): Promise<Cart> => {
     const { data } = await api.patch<Cart>(`/cart/items/${itemId}`, { qty });
     return data;

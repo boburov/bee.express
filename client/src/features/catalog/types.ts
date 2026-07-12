@@ -197,8 +197,30 @@ export interface StoreMenuHeader {
   ratingCount: number;
 }
 
+export interface StoreMenuBundleItem {
+  offerId: string;
+  qty: number;
+  title: string;
+  imageUrl: string | null;
+  price: number;
+  stock: number;
+  available: boolean;
+}
+
+export interface StoreMenuBundle {
+  id: string;
+  name: string;
+  description: string | null;
+  imageUrl: string | null;
+  itemCount: number;
+  totalPrice: number;
+  available: boolean;
+  items: StoreMenuBundleItem[];
+}
+
 export interface StoreMenu {
   store: StoreMenuHeader;
+  bundles: StoreMenuBundle[];
   itemCount: number;
   categories: StoreMenuCategory[];
 }

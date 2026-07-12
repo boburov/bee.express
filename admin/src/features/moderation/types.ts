@@ -90,6 +90,8 @@ export interface ActiveStore {
   isOpen: boolean;
   isFeatured: boolean;
   featuredRank: number;
+  categoryId: string | null;
+  category: { id: string; name: string } | null;
   createdAt: string;
 }
 

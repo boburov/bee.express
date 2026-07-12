@@ -112,15 +112,22 @@ export class PublicStoresService {
         ...(opts.q ? { name: { contains: opts.q } } : {}),
         ...(categoryIds
           ? {
-              offers: {
-                some: {
-                  isActive: true,
-                  stock: { gt: 0 },
-                  variant: {
-                    product: { status: 'ACTIVE', categoryId: { in: categoryIds } },
+              OR: [
+                // Store directly assigned to this category (or a descendant).
+                { categoryId: { in: categoryIds } },
+                // …or it sells a product in that category.
+                {
+                  offers: {
+                    some: {
+                      isActive: true,
+                      stock: { gt: 0 },
+                      variant: {
+                        product: { status: 'ACTIVE', categoryId: { in: categoryIds } },
+                      },
+                    },
                   },
                 },
-              },
+              ],
             }
           : {}),
       },
@@ -392,6 +399,7 @@ export class PublicStoresService {
       }));
 
     const rating = (await this.ratingsFor([store.id])).get(store.id);
+    const bundles = await this.storeBundles(store.id);
 
     return {
       store: {
@@ -414,9 +422,67 @@ export class PublicStoresService {
         ratingAvg: rating?.avg ?? 0,
         ratingCount: rating?.count ?? 0,
       },
+      bundles,
       itemCount: categories.reduce((n, c) => n + c.items.length, 0),
       categories,
     };
+  }
+
+  /** Active bundles for a store, with per-item availability + a summed price. */
+  private async storeBundles(storeId: string) {
+    const rows = await this.prisma.bundle.findMany({
+      where: { storeId, isActive: true },
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'desc' }],
+      include: {
+        items: {
+          include: {
+            offer: {
+              select: {
+                id: true,
+                price: true,
+                stock: true,
+                isActive: true,
+                variant: {
+                  select: {
+                    product: {
+                      select: {
+                        title: true,
+                        images: { orderBy: { sortOrder: 'asc' }, take: 1 },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    return rows
+      .map((b) => {
+        const items = b.items.map((it) => ({
+          offerId: it.offerId,
+          qty: it.qty,
+          title: it.offer.variant.product.title,
+          imageUrl: it.offer.variant.product.images[0]?.url ?? null,
+          price: decimalToNumber(it.offer.price) ?? 0,
+          stock: it.offer.stock,
+          available: it.offer.isActive && it.offer.stock >= it.qty,
+        }));
+        const totalPrice = items.reduce((sum, it) => sum + it.price * it.qty, 0);
+        return {
+          id: b.id,
+          name: b.name,
+          description: b.description,
+          imageUrl: b.imageUrl ?? items.find((it) => it.imageUrl)?.imageUrl ?? null,
+          itemCount: items.reduce((n, it) => n + it.qty, 0),
+          totalPrice,
+          available: items.length > 0 && items.every((it) => it.available),
+          items,
+        };
+      })
+      .filter((b) => b.items.length > 0);
   }
 
   /** A category id plus every descendant id (any depth). Categories are few, so

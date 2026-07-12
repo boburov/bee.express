@@ -68,6 +68,27 @@ export const moderationApi = {
     );
     return data;
   },
+  setStoreCategory: async (id: string, categoryId: string | null): Promise<void> => {
+    await api.patch(`/admin/moderation/stores/${id}/category`, { categoryId });
+  },
+  createStore: async (body: {
+    ownerId: string;
+    name: string;
+    categoryId?: string;
+    phone?: string;
+    address?: string;
+    latitude?: number;
+    longitude?: number;
+    deliveryRadiusKm?: number;
+    deliveryBaseFee?: number;
+    deliveryPerKmFee?: number;
+    deliveryEtaMinutes?: number;
+    minOrderAmount?: number;
+    isOpen?: boolean;
+  }): Promise<{ id: string; slug: string; name: string; status: string }> => {
+    const { data } = await api.post("/admin/moderation/stores", body);
+    return data as { id: string; slug: string; name: string; status: string };
+  },
 
   // Courier applications
   listApplications: async (

@@ -12,6 +12,8 @@ import {
 import { SuperAdminOnly } from '../../../auth/decorators/roles.decorator';
 import { RejectModerationDto } from '../dto/reject.dto';
 import { SetFeaturedDto } from './dto/set-featured.dto';
+import { SetStoreCategoryDto } from './dto/set-category.dto';
+import { CreateAdminStoreDto } from './dto/create-admin-store.dto';
 import { ModerationStoresService } from './moderation-stores.service';
 
 @Controller('admin/moderation/stores')
@@ -47,6 +49,17 @@ export class ModerationStoresController {
       isFeatured: dto.isFeatured,
       featuredRank: dto.featuredRank,
     });
+  }
+
+  @Patch(':id/category')
+  setCategory(@Param('id') id: string, @Body() dto: SetStoreCategoryDto) {
+    return this.service.setCategory(id, dto.categoryId ?? null);
+  }
+
+  /** Admin creates a store directly (ACTIVE) for a seller. */
+  @Post()
+  create(@Body() dto: CreateAdminStoreDto) {
+    return this.service.createStore(dto);
   }
 
   @Post(':id/approve')

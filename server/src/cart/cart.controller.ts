@@ -13,6 +13,7 @@ import {
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import type { Authenticated } from '../auth/types';
 import { CartService } from './cart.service';
+import { AddBundleDto } from './dto/add-bundle.dto';
 import { AddCartItemDto } from './dto/add-cart-item.dto';
 import { UpdateCartItemDto } from './dto/update-cart-item.dto';
 
@@ -29,6 +30,12 @@ export class CartController {
   @HttpCode(HttpStatus.CREATED)
   addItem(@Body() dto: AddCartItemDto, @CurrentUser() actor: Authenticated) {
     return this.cart.addItem(dto, this.requireUser(actor));
+  }
+
+  @Post('bundle')
+  @HttpCode(HttpStatus.CREATED)
+  addBundle(@Body() dto: AddBundleDto, @CurrentUser() actor: Authenticated) {
+    return this.cart.addBundle(dto.bundleId, this.requireUser(actor));
   }
 
   @Patch('items/:id')

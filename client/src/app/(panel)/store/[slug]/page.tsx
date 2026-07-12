@@ -6,9 +6,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   ArrowLeft,
+  Check,
   Clock,
   MapPin,
   Minus,
+  Package,
   Plus,
   ShoppingBag,
   Star,
@@ -20,7 +22,7 @@ import { EmptyState } from "@/shared/ui/EmptyState";
 import { useStoreMenu } from "@/features/catalog/hooks";
 import { useActiveLocation } from "@/features/location/hooks";
 import { useCartStore } from "@/features/cart/store";
-import type { StoreMenuItem } from "@/features/catalog/types";
+import type { StoreMenuBundle, StoreMenuItem } from "@/features/catalog/types";
 import { formatSum } from "@/shared/lib/format";
 import { cn } from "@/shared/lib/cn";
 
@@ -42,10 +44,13 @@ export default function StorePage() {
 
   const cart = useCartStore((s) => s.cart);
   const addItem = useCartStore((s) => s.addItem);
+  const addBundle = useCartStore((s) => s.addBundle);
   const updateQty = useCartStore((s) => s.updateQty);
   const removeItem = useCartStore((s) => s.removeItem);
 
   const [busyOffer, setBusyOffer] = useState<string | null>(null);
+  const [busyBundle, setBusyBundle] = useState<string | null>(null);
+  const [bundleOkId, setBundleOkId] = useState<string | null>(null);
   const [addError, setAddError] = useState<string | null>(null);
   const [activeCat, setActiveCat] = useState<string | null>(null);
   const [topOffset, setTopOffset] = useState(56);
@@ -119,6 +124,21 @@ export default function StorePage() {
       setAddError(Array.isArray(msg) ? msg[0] : msg || "Savatga qo'shilmadi");
     } finally {
       setBusyOffer(null);
+    }
+  }
+
+  async function onAddBundle(b: StoreMenuBundle) {
+    setAddError(null);
+    setBusyBundle(b.id);
+    try {
+      await addBundle(b.id);
+      setBundleOkId(b.id);
+    } catch (err) {
+      const e = err as { response?: { data?: { message?: string | string[] } } };
+      const msg = e.response?.data?.message;
+      setAddError(Array.isArray(msg) ? msg[0] : msg || "To'plam qo'shilmadi");
+    } finally {
+      setBusyBundle(null);
     }
   }
 
@@ -258,6 +278,28 @@ export default function StorePage() {
         </div>
       ) : null}
 
+      {/* ─── Bundles ("To'plamlar") — add all items in one tap ────── */}
+      {data.bundles.length > 0 ? (
+        <section className="px-4 lg:px-6 mt-4 flex flex-col gap-3">
+          <h2 className="inline-flex items-center gap-1.5 text-lg font-bold tracking-tight text-ink">
+            <Package className="h-5 w-5 text-brand-600" strokeWidth={2} />
+            To&apos;plamlar
+          </h2>
+          <ul className="flex flex-col gap-3">
+            {data.bundles.map((b) => (
+              <li key={b.id}>
+                <BundleCard
+                  bundle={b}
+                  busy={busyBundle === b.id}
+                  added={bundleOkId === b.id}
+                  onAdd={() => onAddBundle(b)}
+                />
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
       {data.itemCount === 0 ? (
         <div className="px-4 lg:px-6 mt-4">
           <EmptyState
@@ -334,6 +376,68 @@ export default function StorePage() {
           </div>
         </>
       )}
+    </div>
+  );
+}
+
+function BundleCard({
+  bundle: b,
+  busy,
+  added,
+  onAdd,
+}: {
+  bundle: StoreMenuBundle;
+  busy: boolean;
+  added: boolean;
+  onAdd: () => void;
+}) {
+  return (
+    <div className="overflow-hidden rounded-2xl bg-surface shadow-card ring-1 ring-brand-100">
+      <div className="flex gap-3 p-3">
+        <div className="relative h-24 w-24 shrink-0 overflow-hidden rounded-2xl bg-surface-3">
+          {b.imageUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={b.imageUrl} alt="" className="h-full w-full object-cover" />
+          ) : (
+            <div className="flex h-full w-full items-center justify-center bg-gradient-premium text-white">
+              <Package className="h-8 w-8" strokeWidth={1.75} />
+            </div>
+          )}
+          <span className="absolute left-1 top-1 rounded-full bg-gradient-premium px-2 py-0.5 text-[10px] font-bold text-white shadow-cta">
+            To&apos;plam
+          </span>
+        </div>
+        <div className="min-w-0 flex-1">
+          <h3 className="text-sm font-bold text-ink line-clamp-1">{b.name}</h3>
+          {b.description ? (
+            <p className="mt-0.5 text-xs text-ink-muted line-clamp-2 leading-relaxed">{b.description}</p>
+          ) : null}
+          <p className="mt-1 text-[11px] text-ink-muted line-clamp-1">
+            {b.items.map((it) => `${it.qty}× ${it.title}`).join(" · ")}
+          </p>
+          <p className="mt-1.5 text-base font-bold text-ink tabular-nums">{formatSum(b.totalPrice)}</p>
+        </div>
+      </div>
+      <button
+        type="button"
+        onClick={onAdd}
+        disabled={busy || !b.available}
+        className="press flex h-11 w-full items-center justify-center gap-2 bg-gradient-premium text-sm font-semibold text-white transition-[filter] hover:brightness-105 disabled:opacity-50"
+      >
+        {!b.available ? (
+          "Hozir mavjud emas"
+        ) : busy ? (
+          <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />
+        ) : added ? (
+          <>
+            <Check className="h-4 w-4" /> Savatga qo&apos;shildi
+          </>
+        ) : (
+          <>
+            <ShoppingBag className="h-4 w-4" /> Hammasini savatga · {formatSum(b.totalPrice)}
+          </>
+        )}
+      </button>
     </div>
   );
 }

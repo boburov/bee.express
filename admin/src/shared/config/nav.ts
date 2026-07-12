@@ -14,6 +14,7 @@ import {
   Settings,
   Bell,
   Star,
+  Package,
   type LucideIcon,
 } from "lucide-react";
 
@@ -51,7 +52,9 @@ export const adminNav: NavSection[] = [
     items: [
       { href: "/dashboard/orders", label: "Buyurtmalar", icon: ShoppingBag },
       { href: "/dashboard/moderation", label: "Moderatsiya", icon: ShieldAlert },
+      { href: "/dashboard/stores", label: "Do'konlar", icon: Store },
       { href: "/dashboard/featured", label: "Top restoranlar", icon: Star },
+      { href: "/dashboard/bundles", label: "To'plamlar", icon: Package },
       { href: "/dashboard/notifications", label: "Bildirishnomalar", icon: Bell },
     ],
   },

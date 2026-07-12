@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { AuditModule } from './audit/audit.module';
+import { AdminBundlesModule } from './bundles/bundles.module';
 import { ModerationModule } from './moderation/moderation.module';
 import { AdminOrdersModule } from './orders/admin-orders.module';
 import { RolesModule } from './roles/roles.module';
@@ -16,6 +17,7 @@ import { UsersModule } from './users/users.module';
     AuditModule,
     RolesModule,
     ModerationModule,
+    AdminBundlesModule,
     AdminOrdersModule,
     AdminStatsModule,
   ],

@@ -260,6 +260,7 @@ model Category {
 
   attributes CategoryAttribute[]
   products   Product[]
+  stores     Store[]  @relation("StoreCategory")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -475,6 +476,11 @@ model Store {
   inn       String?
   legalName String?
 
+  // Primary category ("cuisine" / shop type — e.g. Konstovar, Fast food).
+  // Nullable; the category → stores browse ORs this with product categories.
+  categoryId String?
+  category   Category? @relation("StoreCategory", fields: [categoryId], references: [id], onDelete: SetNull)
+
   // Contact + presentation
   phone   String?
   address String? @db.Text
@@ -511,6 +517,7 @@ model Store {
   requests  ProductRequest[]
   orders    Order[]
   contracts CourierContract[]
+  bundles   Bundle[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -523,6 +530,7 @@ model Store {
   @@index([latitude, longitude])
   @@index([status, isOpen])
   @@index([isFeatured, featuredRank])
+  @@index([categoryId])
 }
 
 // ─── Seller Offer (Store × Variant) ───
@@ -544,10 +552,11 @@ model SellerOffer {
   isActive     Boolean        @default(true)
   deliveryDays Int?
 
-  store      Store          @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  variant    ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
-  cartItems  CartItem[]
-  orderItems OrderItem[]
+  store       Store          @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  variant     ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  cartItems   CartItem[]
+  orderItems  OrderItem[]
+  bundleItems BundleItem[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -555,6 +564,43 @@ model SellerOffer {
   @@unique([storeId, variantId])
   @@index([variantId, isActive, price])
   @@index([storeId])
+}
+
+// ─── Bundle (admin-curated "to'plam" / combo for a store) ───
+//
+// Admin builds a bundle for one store and attaches that store's offers. When a
+// buyer taps "add bundle", every BundleItem (offer × qty) is pushed into their
+// cart at once. The bundle has no price of its own — the cart sums the items.
+
+model Bundle {
+  id          String  @id @default(cuid())
+  storeId     String
+  name        String
+  description String? @db.Text
+  imageUrl    String?
+  isActive    Boolean @default(true)
+  sortOrder   Int     @default(0)
+
+  store Store        @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  items BundleItem[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([storeId, isActive])
+}
+
+model BundleItem {
+  id       String @id @default(cuid())
+  bundleId String
+  offerId  String
+  qty      Int    @default(1)
+
+  bundle Bundle      @relation(fields: [bundleId], references: [id], onDelete: Cascade)
+  offer  SellerOffer @relation(fields: [offerId], references: [id], onDelete: Cascade)
+
+  @@unique([bundleId, offerId])
+  @@index([offerId])
 }
 
 // ═════════════════════════════════════════════════════════════

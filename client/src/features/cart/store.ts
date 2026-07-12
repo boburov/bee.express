@@ -10,6 +10,7 @@ interface CartState {
   error: string | null;
   fetch: () => Promise<void>;
   addItem: (offerId: string, qty: number) => Promise<void>;
+  addBundle: (bundleId: string) => Promise<void>;
   updateQty: (itemId: string, qty: number) => Promise<void>;
   removeItem: (itemId: string) => Promise<void>;
   clear: () => Promise<void>;
@@ -40,6 +41,16 @@ export const useCartStore = create<CartState>((set) => ({
     set({ loading: true, error: null });
     try {
       const cart = await cartApi.addItem(offerId, qty);
+      set({ cart, loading: false });
+    } catch (err) {
+      set({ loading: false, error: extractMsg(err) });
+      throw err;
+    }
+  },
+  addBundle: async (bundleId) => {
+    set({ loading: true, error: null });
+    try {
+      const cart = await cartApi.addBundle(bundleId);
       set({ cart, loading: false });
     } catch (err) {
       set({ loading: false, error: extractMsg(err) });
