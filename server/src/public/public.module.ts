@@ -5,6 +5,9 @@ import { PublicProductsController } from './products/public-products.controller'
 import { PublicProductsService } from './products/public-products.service';
 import { PublicStoresController } from './stores/public-stores.controller';
 import { PublicStoresService } from './stores/public-stores.service';
+import { PublicPaymentController } from './payment/public-payment.controller';
+import { PublicPromocodesController } from './promocodes/public-promocodes.controller';
+import { PublicPromocodesService } from './promocodes/public-promocodes.service';
 
 /**
  * Unauthenticated browse — every route here is `@Public()`. Geo params (`lat`,
@@ -15,7 +18,14 @@ import { PublicStoresService } from './stores/public-stores.service';
     PublicCategoriesController,
     PublicProductsController,
     PublicStoresController,
+    PublicPaymentController,
+    PublicPromocodesController,
   ],
-  providers: [PublicCategoriesService, PublicProductsService, PublicStoresService],
+  providers: [
+    PublicCategoriesService,
+    PublicProductsService,
+    PublicStoresService,
+    PublicPromocodesService,
+  ],
 })
 export class PublicModule {}

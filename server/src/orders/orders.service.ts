@@ -9,6 +9,7 @@ import {
   type Address,
   OrderStatus,
   PaymentMethod,
+  PaymentStatus,
   type Prisma,
 } from '@prisma/client';
 import { AddressesService } from '../addresses/addresses.service';
@@ -85,6 +86,22 @@ export class OrdersService {
    */
   async checkout(dto: CheckoutDto, userId: string) {
     const address = await this.addresses.getOwnedOrThrow(dto.addressId, userId);
+
+    // Card transfers must carry a receipt so the admin can verify the payment.
+    const isCard = dto.paymentMethod === 'CARD';
+    if (isCard && !dto.receiptUrl) {
+      throw new BadRequestException(
+        'Karta orqali to‘lovda chek (fayl) yuklanishi shart.',
+      );
+    }
+
+    // Resolve an optional promo code once — it applies to its own store's
+    // order in the per-store loop below (percentage off, optionally capped).
+    const promoCodeInput = dto.promoCode?.trim().toUpperCase() || null;
+    const promo = promoCodeInput
+      ? await this.prisma.promoCode.findUnique({ where: { code: promoCodeInput } })
+      : null;
+    const activePromo = promo && promo.isActive ? promo : null;
 
     const cart = await this.prisma.cart.findUnique({
       where: { userId },
@@ -240,7 +257,16 @@ export class OrdersService {
           (sum, it) => sum + decimalToNumber(it.offer.price)! * it.qty,
           0,
         );
-        const total = subtotal + deliveryFee;
+
+        // Promo discount — only for the store the code belongs to. Capped at
+        // maxDiscount (so'm) when set, and never below zero.
+        let discountAmount = 0;
+        if (activePromo && activePromo.storeId === storeId) {
+          const raw = Math.round((subtotal * activePromo.discountPercent) / 100);
+          const cap = decimalToNumber(activePromo.maxDiscount);
+          discountAmount = Math.min(raw, cap ?? Infinity, subtotal);
+        }
+        const total = subtotal + deliveryFee - discountAmount;
 
         const order = await tx.order.create({
           data: {
@@ -250,8 +276,14 @@ export class OrdersService {
             addressId: address.id,
             status: OrderStatus.PENDING,
             paymentMethod: (dto.paymentMethod as PaymentMethod) ?? PaymentMethod.COD,
+            paymentStatus: isCard
+              ? PaymentStatus.AWAITING_REVIEW
+              : PaymentStatus.UNPAID,
+            paymentReceiptUrl: isCard ? dto.receiptUrl ?? null : null,
             subtotal,
             deliveryFee,
+            discountAmount,
+            promoCode: discountAmount > 0 ? activePromo!.code : null,
             total,
             distanceKm: distanceKm ?? null,
             notes: dto.notes ?? null,

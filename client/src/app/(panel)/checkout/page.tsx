@@ -3,7 +3,21 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { AlertTriangle, ArrowLeft, Check, MapPin, Plus, ShoppingBag, Store } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Banknote,
+  Check,
+  Copy,
+  CreditCard,
+  MapPin,
+  Plus,
+  ShoppingBag,
+  Store,
+  Tag,
+  Upload,
+  X,
+} from "lucide-react";
 import { Badge } from "@/shared/ui/Badge";
 import { Button } from "@/shared/ui/Button";
 import { Card } from "@/shared/ui/Card";
@@ -12,8 +26,8 @@ import { Spinner } from "@/shared/ui/Spinner";
 import { AddressForm } from "@/features/addresses/AddressForm";
 import { useAddresses } from "@/features/addresses/hooks";
 import { useCartStore } from "@/features/cart/store";
-import { ordersApi } from "@/features/orders/api";
-import type { OrderQuote } from "@/features/orders/types";
+import { ordersApi, type PaymentInfo, type PromoInfo } from "@/features/orders/api";
+import type { OrderQuote, PaymentMethod } from "@/features/orders/types";
 import { formatSum } from "@/shared/lib/format";
 
 /**
@@ -44,7 +58,82 @@ export default function CheckoutPage() {
   const [quote, setQuote] = useState<OrderQuote | null>(null);
   const [quoteLoading, setQuoteLoading] = useState(false);
 
+  // Payment
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("COD");
+  const [cardInfo, setCardInfo] = useState<PaymentInfo | null>(null);
+  const [receiptUrl, setReceiptUrl] = useState<string | null>(null);
+  const [receiptUploading, setReceiptUploading] = useState(false);
+  const [receiptError, setReceiptError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  // Promo code
+  const [promoInput, setPromoInput] = useState("");
+  const [promo, setPromo] = useState<PromoInfo | null>(null);
+  const [promoError, setPromoError] = useState<string | null>(null);
+  const [promoChecking, setPromoChecking] = useState(false);
+
   useEffect(() => { fetchCart(); }, [fetchCart]);
+
+  // Load the platform card once (for card payments).
+  useEffect(() => {
+    ordersApi.paymentInfo().then(setCardInfo).catch(() => setCardInfo(null));
+  }, []);
+
+  async function onReceiptChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setReceiptError(null);
+    setReceiptUploading(true);
+    try {
+      const url = await ordersApi.uploadReceipt(file);
+      setReceiptUrl(url);
+    } catch {
+      setReceiptError("Chek yuklanmadi — rasm (jpg/png) tanlang va qayta urinib ko'ring.");
+    } finally {
+      setReceiptUploading(false);
+    }
+  }
+
+  function copyCard() {
+    if (!cardInfo) return;
+    navigator.clipboard?.writeText(cardInfo.cardNumber.replace(/\s/g, "")).then(
+      () => {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1500);
+      },
+      () => {},
+    );
+  }
+
+  async function applyPromo() {
+    const code = promoInput.trim();
+    if (!code) return;
+    setPromoError(null);
+    setPromoChecking(true);
+    try {
+      const info = await ordersApi.validatePromo(code);
+      const inCart = (cart?.stores ?? []).some((g) => g.store.id === info.storeId);
+      if (!inCart) {
+        setPromo(null);
+        setPromoError(`Bu promokod "${info.storeName}" do'koniga tegishli — savatingizda u yo'q.`);
+        return;
+      }
+      setPromo(info);
+    } catch (err) {
+      const e = err as { response?: { data?: { message?: string | string[] } } };
+      const msg = e.response?.data?.message;
+      setPromo(null);
+      setPromoError(Array.isArray(msg) ? msg[0] : msg || "Promokod topilmadi");
+    } finally {
+      setPromoChecking(false);
+    }
+  }
+
+  function removePromo() {
+    setPromo(null);
+    setPromoInput("");
+    setPromoError(null);
+  }
 
   // Auto-select the default address (or the only one) when the list lands.
   useEffect(() => {
@@ -76,19 +165,43 @@ export default function CheckoutPage() {
 
   const quoteByStore = new Map((quote?.stores ?? []).map((s) => [s.storeId, s]));
   const undeliverable = Boolean(quote && !quote.deliverable);
+  // Promo discount preview — applies to the code's store subtotal, capped.
+  const promoStoreSubtotal = promo
+    ? cart?.stores.find((g) => g.store.id === promo.storeId)?.subtotal ?? 0
+    : 0;
+  const discountPreview = promo
+    ? Math.min(
+        Math.round((promoStoreSubtotal * promo.discountPercent) / 100),
+        promo.maxDiscount ?? Infinity,
+        promoStoreSubtotal,
+      )
+    : 0;
+  const baseTotal = quote ? quote.total : cart?.subtotal ?? 0;
+  const displayTotal = Math.max(0, baseTotal - discountPreview);
+
+  // Card payment needs a receipt before the order can be placed.
+  const needsReceipt = paymentMethod === "CARD" && !receiptUrl;
   const canSubmit =
     Boolean(selectedAddressId) &&
     !isEmpty &&
     !submitting &&
     !quoteLoading &&
-    !undeliverable;
+    !undeliverable &&
+    !receiptUploading &&
+    !needsReceipt;
 
   async function onSubmit() {
     if (!selectedAddressId || isEmpty) return;
     setError(null);
     setSubmitting(true);
     try {
-      await ordersApi.checkout({ addressId: selectedAddressId, notes: notes || undefined });
+      await ordersApi.checkout({
+        addressId: selectedAddressId,
+        notes: notes || undefined,
+        paymentMethod,
+        receiptUrl: paymentMethod === "CARD" ? receiptUrl ?? undefined : undefined,
+        promoCode: promo?.code,
+      });
       // Cart is wiped server-side; refresh local store and route to orders.
       await fetchCart();
       router.replace("/orders");
@@ -292,12 +405,127 @@ export default function CheckoutPage() {
               <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-gradient-premium text-white text-[11px] font-bold shadow-cta">4</span>
               To&apos;lov
             </h2>
-            <Card>
-              <div className="p-4 text-sm">
-                <p className="font-medium text-ink">Naqd (yetkazib berishda)</p>
-                <p className="text-ink-muted mt-1">Click / Payme tez orada.</p>
-              </div>
-            </Card>
+
+            {/* Method selector */}
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setPaymentMethod("COD")}
+                className={`press flex items-center gap-2.5 rounded-2xl border p-3.5 text-left transition-colors ${
+                  paymentMethod === "COD"
+                    ? "border-brand-400 ring-2 ring-brand-200 bg-brand-50"
+                    : "border-line bg-surface hover:border-brand-200"
+                }`}
+              >
+                <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-surface text-brand-600 shadow-card">
+                  <Banknote className="h-4.5 w-4.5" strokeWidth={1.75} />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-sm font-semibold text-ink">Naqd</span>
+                  <span className="block text-[11px] text-ink-muted">Yetkazib berishda</span>
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPaymentMethod("CARD")}
+                className={`press flex items-center gap-2.5 rounded-2xl border p-3.5 text-left transition-colors ${
+                  paymentMethod === "CARD"
+                    ? "border-brand-400 ring-2 ring-brand-200 bg-brand-50"
+                    : "border-line bg-surface hover:border-brand-200"
+                }`}
+              >
+                <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-surface text-brand-600 shadow-card">
+                  <CreditCard className="h-4.5 w-4.5" strokeWidth={1.75} />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-sm font-semibold text-ink">Karta</span>
+                  <span className="block text-[11px] text-ink-muted">O&apos;tkazma + chek</span>
+                </span>
+              </button>
+            </div>
+
+            {/* Card details + receipt upload */}
+            {paymentMethod === "CARD" ? (
+              <Card>
+                <div className="p-4 flex flex-col gap-3">
+                  <div className="rounded-2xl bg-gradient-premium p-4 text-white shadow-cta">
+                    <p className="text-[11px] font-medium uppercase tracking-wider text-white/80">
+                      Shu kartaga o&apos;tkazing
+                    </p>
+                    <div className="mt-1 flex items-center justify-between gap-2">
+                      <span className="text-lg font-bold tracking-wide tabular-nums">
+                        {cardInfo?.cardNumber ?? "···· ···· ···· ····"}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={copyCard}
+                        className="press inline-flex h-8 items-center gap-1 rounded-lg bg-white/20 px-2.5 text-xs font-semibold"
+                      >
+                        {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                        {copied ? "Nusxa olindi" : "Nusxa"}
+                      </button>
+                    </div>
+                    {cardInfo?.cardHolder ? (
+                      <p className="mt-1 text-xs text-white/90">{cardInfo.cardHolder}</p>
+                    ) : null}
+                  </div>
+
+                  {cardInfo?.note ? (
+                    <p className="text-xs text-ink-muted leading-relaxed">{cardInfo.note}</p>
+                  ) : null}
+
+                  {/* Receipt upload */}
+                  <div className="flex flex-col gap-2">
+                    <span className="text-sm font-medium text-ink-soft">Chek (skrinshot)</span>
+                    {receiptUrl ? (
+                      <div className="flex items-center gap-3 rounded-xl border border-line p-2">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={receiptUrl} alt="Chek" className="h-16 w-16 rounded-lg object-cover" />
+                        <span className="flex-1 inline-flex items-center gap-1.5 text-sm font-medium text-success">
+                          <Check className="h-4 w-4" /> Chek yuklandi
+                        </span>
+                        <label className="press cursor-pointer text-xs font-semibold text-brand-700 hover:underline">
+                          O&apos;zgartirish
+                          <input type="file" accept="image/*" className="hidden" onChange={onReceiptChange} />
+                        </label>
+                      </div>
+                    ) : (
+                      <label className="press flex h-24 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-line bg-surface-3 text-center text-ink-muted hover:border-brand-300">
+                        {receiptUploading ? (
+                          <Spinner size="sm" />
+                        ) : (
+                          <>
+                            <Upload className="h-5 w-5 text-brand-500" />
+                            <span className="text-xs font-medium">Chek rasmini yuklang</span>
+                          </>
+                        )}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={onReceiptChange}
+                          disabled={receiptUploading}
+                        />
+                      </label>
+                    )}
+                    {receiptError ? (
+                      <p className="text-xs text-danger">{receiptError}</p>
+                    ) : (
+                      <p className="text-[11px] text-ink-faint">
+                        Admin chekni tekshirib, to&apos;lovni tasdiqlaydi.
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </Card>
+            ) : (
+              <Card>
+                <div className="p-4 text-sm">
+                  <p className="font-medium text-ink">Naqd (yetkazib berishda)</p>
+                  <p className="text-ink-muted mt-1">Buyurtmani kuryerga naqd to&apos;laysiz.</p>
+                </div>
+              </Card>
+            )}
           </section>
 
           {undeliverable ? (
@@ -323,6 +551,55 @@ export default function CheckoutPage() {
             </Card>
           ) : null}
 
+          {/* Promokod */}
+          <Card>
+            <div className="p-4 flex flex-col gap-2">
+              <h2 className="text-sm font-semibold text-ink flex items-center gap-2">
+                <Tag className="h-4 w-4 text-brand-600" /> Promokod
+              </h2>
+              {promo ? (
+                <div className="flex items-center justify-between gap-2 rounded-xl bg-green-50 px-3 py-2.5">
+                  <span className="min-w-0">
+                    <span className="block text-sm font-bold text-success">
+                      {promo.code} · −{promo.discountPercent}%
+                    </span>
+                    <span className="block text-[11px] text-ink-muted truncate">
+                      {promo.storeName}
+                      {promo.maxDiscount ? ` · maks. ${formatSum(promo.maxDiscount)}` : ""}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={removePromo}
+                    aria-label="Promokodni olib tashlash"
+                    className="press inline-flex h-8 w-8 items-center justify-center rounded-full text-ink-muted hover:bg-white"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              ) : (
+                <div className="flex gap-2">
+                  <input
+                    value={promoInput}
+                    onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
+                    onKeyDown={(e) => { if (e.key === "Enter") applyPromo(); }}
+                    placeholder="Promokodni kiriting"
+                    className="h-11 flex-1 rounded-xl border border-line bg-surface px-3.5 text-sm uppercase text-ink placeholder:text-ink-faint placeholder:normal-case focus:outline-none focus:border-brand-400 focus:ring-4 focus:ring-brand-100"
+                  />
+                  <Button
+                    variant="secondary"
+                    onClick={applyPromo}
+                    loading={promoChecking}
+                    disabled={!promoInput.trim()}
+                  >
+                    Qo&apos;llash
+                  </Button>
+                </div>
+              )}
+              {promoError ? <p className="text-xs text-danger">{promoError}</p> : null}
+            </div>
+          </Card>
+
           <Card className="sticky bottom-20 lg:bottom-4 z-20">
             <div className="p-4 flex flex-col gap-3">
               <div className="flex flex-col gap-1.5 text-sm">
@@ -336,10 +613,18 @@ export default function CheckoutPage() {
                     {quoteLoading && !quote ? "…" : quote ? formatSum(quote.deliveryTotal) : "—"}
                   </span>
                 </div>
+                {discountPreview > 0 ? (
+                  <div className="flex items-center justify-between text-success">
+                    <span className="inline-flex items-center gap-1">
+                      <Tag className="h-3.5 w-3.5" /> Chegirma ({promo!.code})
+                    </span>
+                    <span className="font-semibold tabular-nums">−{formatSum(discountPreview)}</span>
+                  </div>
+                ) : null}
                 <div className="flex items-center justify-between pt-2 border-t border-line-soft">
                   <span className="font-semibold text-ink">Jami</span>
                   <span className="text-xl font-bold text-ink tabular-nums">
-                    {quote ? formatSum(quote.total) : formatSum(cart!.subtotal)}
+                    {formatSum(displayTotal)}
                   </span>
                 </div>
               </div>

@@ -39,13 +39,22 @@ export interface OrderAddressSnapshot {
   notes: string | null;
 }
 
+export type PaymentMethod = "COD" | "CARD";
+export type PaymentStatus = "UNPAID" | "AWAITING_REVIEW" | "VERIFIED" | "REJECTED";
+
 export interface Order {
   id: string;
   orderNumber: string;
   status: OrderStatus;
-  paymentMethod: "COD";
+  paymentMethod: PaymentMethod;
+  paymentStatus: PaymentStatus;
+  paymentReceiptUrl: string | null;
+  paymentReviewNote: string | null;
+  paymentReviewedAt: string | null;
   subtotal: number;
   deliveryFee: number;
+  discountAmount: number;
+  promoCode: string | null;
   total: number;
   distanceKm: number | null;
   notes: string | null;

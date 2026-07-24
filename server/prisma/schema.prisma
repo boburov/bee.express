@@ -512,12 +512,13 @@ model Store {
   approvedAt      DateTime?
 
   owner     User              @relation(fields: [ownerId], references: [id])
-  offers    SellerOffer[]
-  reviews   Review[]
-  requests  ProductRequest[]
-  orders    Order[]
-  contracts CourierContract[]
-  bundles   Bundle[]
+  offers     SellerOffer[]
+  reviews    Review[]
+  requests   ProductRequest[]
+  orders     Order[]
+  contracts  CourierContract[]
+  bundles    Bundle[]
+  promoCodes PromoCode[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -601,6 +602,28 @@ model BundleItem {
 
   @@unique([bundleId, offerId])
   @@index([offerId])
+}
+
+// ─── Promo code (per-store percentage discount, admin-created) ───
+//
+// Admin creates a code for ONE store: N% off, optionally capped at
+// `maxDiscount` so'm. At checkout the buyer applies the code and the matching
+// store's order gets the (capped) discount.
+
+model PromoCode {
+  id              String   @id @default(cuid())
+  code            String   @unique // stored UPPERCASE for case-insensitive match
+  storeId         String
+  discountPercent Int // 1..100
+  maxDiscount     Decimal? @db.Decimal(12, 2) // optional cap on the discount amount
+  isActive        Boolean  @default(true)
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([storeId, isActive])
 }
 
 // ═════════════════════════════════════════════════════════════
@@ -885,7 +908,17 @@ enum OrderStatus {
 }
 
 enum PaymentMethod {
-  COD // cash on delivery — v1 default
+  COD // cash on delivery (naqd) — v1 default
+  CARD // card transfer — buyer uploads a receipt, admin verifies
+}
+
+// Payment lifecycle. COD stays UNPAID until delivery; CARD goes
+// AWAITING_REVIEW once a receipt is attached, then admin flips it.
+enum PaymentStatus {
+  UNPAID
+  AWAITING_REVIEW
+  VERIFIED
+  REJECTED
 }
 
 model Order {
@@ -909,9 +942,18 @@ model Order {
   status        OrderStatus   @default(PENDING)
   paymentMethod PaymentMethod @default(COD)
 
+  // Card-transfer proof + admin verification.
+  paymentStatus     PaymentStatus @default(UNPAID)
+  paymentReceiptUrl String?
+  paymentReviewedAt DateTime?
+  paymentReviewNote String?       @db.Text
+
   // Money — Decimal(12,2) everywhere for no float drift.
   subtotal    Decimal @db.Decimal(12, 2)
   deliveryFee Decimal @default(0) @db.Decimal(12, 2)
+  // Promo discount applied to this store's order (0 when none).
+  discountAmount Decimal @default(0) @db.Decimal(12, 2)
+  promoCode      String?
   total       Decimal @db.Decimal(12, 2)
 
   // Snapshots — taken at order creation so the row is self-contained.

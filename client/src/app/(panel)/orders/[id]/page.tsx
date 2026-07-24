@@ -6,6 +6,8 @@ import { useState } from "react";
 import {
   AlertTriangle,
   ArrowLeft,
+  Banknote,
+  CreditCard,
   MapPin,
   Package,
   Phone,
@@ -20,7 +22,18 @@ import { Spinner } from "@/shared/ui/Spinner";
 import { ordersApi } from "@/features/orders/api";
 import { useOrder } from "@/features/orders/hooks";
 import { ORDER_STATUS_META } from "@/features/orders/status";
+import type { PaymentStatus } from "@/features/orders/types";
 import { formatDateTime, formatSum } from "@/shared/lib/format";
+
+const PAYMENT_STATUS_META: Record<
+  PaymentStatus,
+  { label: string; tone: "neutral" | "warning" | "success" | "danger" }
+> = {
+  UNPAID: { label: "To'lanmagan", tone: "neutral" },
+  AWAITING_REVIEW: { label: "Tekshiruvda", tone: "warning" },
+  VERIFIED: { label: "Tasdiqlangan", tone: "success" },
+  REJECTED: { label: "Rad etilgan", tone: "danger" },
+};
 
 export default function OrderDetailPage() {
   const params = useParams<{ id: string }>();
@@ -145,9 +158,58 @@ export default function OrderDetailPage() {
             <span>Yetkazib berish{order.distanceKm ? ` · ${order.distanceKm.toFixed(1)}km` : ""}</span>
             <span>{formatSum(order.deliveryFee)}</span>
           </div>
+          {order.discountAmount > 0 ? (
+            <div className="flex justify-between text-success">
+              <span>Chegirma{order.promoCode ? ` (${order.promoCode})` : ""}</span>
+              <span className="font-semibold">−{formatSum(order.discountAmount)}</span>
+            </div>
+          ) : null}
           <div className="flex justify-between text-ink font-semibold pt-2 border-t border-line-soft mt-1">
             <span>Jami</span><span>{formatSum(order.total)}</span>
           </div>
+        </div>
+      </Card>
+
+      {/* Payment */}
+      <Card>
+        <div className="p-4 flex flex-col gap-2">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-semibold text-ink flex items-center gap-2">
+              {order.paymentMethod === "CARD" ? (
+                <CreditCard className="h-4 w-4 text-ink-muted" strokeWidth={1.75} />
+              ) : (
+                <Banknote className="h-4 w-4 text-ink-muted" strokeWidth={1.75} />
+              )}
+              To&apos;lov
+            </h3>
+            {order.paymentMethod === "CARD" ? (
+              <Badge tone={PAYMENT_STATUS_META[order.paymentStatus].tone}>
+                {PAYMENT_STATUS_META[order.paymentStatus].label}
+              </Badge>
+            ) : (
+              <Badge tone="neutral">Naqd</Badge>
+            )}
+          </div>
+          <p className="text-xs text-ink-muted">
+            {order.paymentMethod === "CARD"
+              ? "Karta orqali o'tkazma"
+              : "Naqd — yetkazib berishda to'laysiz"}
+          </p>
+          {order.paymentReceiptUrl ? (
+            <a
+              href={order.paymentReceiptUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-1 inline-flex w-fit items-center gap-2 rounded-xl border border-line p-2 hover:border-brand-300"
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={order.paymentReceiptUrl} alt="Chek" className="h-14 w-14 rounded-lg object-cover" />
+              <span className="text-xs font-semibold text-brand-700 pr-2">Chekni ko&apos;rish →</span>
+            </a>
+          ) : null}
+          {order.paymentReviewNote ? (
+            <p className="text-xs text-ink-soft mt-1">Izoh: {order.paymentReviewNote}</p>
+          ) : null}
         </div>
       </Card>
 
